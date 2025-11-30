@@ -15,7 +15,8 @@
     "format": "prettier nodes --write",
     "tsc": "tsc",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "n8n:run": "n8n"
   },
   "files": [
     "dist"
