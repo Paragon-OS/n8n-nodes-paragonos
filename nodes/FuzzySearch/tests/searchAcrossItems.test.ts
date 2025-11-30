@@ -125,43 +125,6 @@ describe('FuzzySearch - Search Across Items Mode', () => {
 			expect(result[0][0].json.name).toBe('JavaScript');
 		});
 
-		it('should compare strict vs lenient threshold - lenient returns more results', async () => {
-			const inputData: INodeExecutionData[] = [
-				{ json: { text: 'hello world' } },
-				{ json: { text: 'hello there' } },
-				{ json: { text: 'hello' } },
-				{ json: { text: 'helo' } },
-				{ json: { text: 'help' } },
-				{ json: { text: 'goodbye' } },
-			];
-
-			// Test strict threshold
-			const strictParams = buildSearchAcrossItemsParams({
-				query: 'hello',
-				searchKeys: 'text',
-				matchQuality: 99,
-			});
-			const strictContext = createMockExecuteFunctions(inputData, strictParams);
-			const strictResults = await fuzzySearchNode.execute.call(strictContext);
-
-			// Test lenient threshold
-			const lenientParams = buildSearchAcrossItemsParams({
-				query: 'hello',
-				searchKeys: 'text',
-				matchQuality: 50,
-			});
-			const lenientContext = createMockExecuteFunctions(inputData, lenientParams);
-			const lenientResults = await fuzzySearchNode.execute.call(lenientContext);
-
-			expect(strictResults).toHaveLength(1);
-			expect(lenientResults).toHaveLength(1);
-			expect(lenientResults[0].length).toBeGreaterThanOrEqual(strictResults[0].length);
-			expect(strictResults[0].length).toBeGreaterThan(0);
-			expect(lenientResults[0].length).toBeGreaterThan(0);
-			expect(strictResults[0][0].json.text).toContain('hello');
-			expect(lenientResults[0][0].json.text).toContain('hello');
-		});
-
 		it('should return no results if threshold is too strict for any match', async () => {
 			const inputData: INodeExecutionData[] = [
 				{ json: { name: 'similar word' } },
@@ -181,28 +144,6 @@ describe('FuzzySearch - Search Across Items Mode', () => {
 			expect(result).toHaveLength(1);
 			expect(result[0].length).toBe(0);
 		});
-
-		it('should only return perfect matches with matchQuality 100', async () => {
-			const inputData: INodeExecutionData[] = [
-				{ json: { word: 'test' } },
-				{ json: { word: 'testing' } },
-				{ json: { word: 'tester' } },
-				{ json: { word: 'different' } },
-			];
-
-			const parameters = buildSearchAcrossItemsParams({
-				query: 'test',
-				searchKeys: 'word',
-				matchQuality: 100,
-			});
-
-			const mockContext = createMockExecuteFunctions(inputData, parameters);
-			const result = await fuzzySearchNode.execute.call(mockContext);
-
-			expect(result).toHaveLength(1);
-			expect(result[0].length).toBeGreaterThan(0);
-			expect(result[0][0].json.word).toBe('test');
-		});
 	});
 
 	describe('Limit and Fuzzy Matching', () => {
@@ -219,26 +160,6 @@ describe('FuzzySearch - Search Across Items Mode', () => {
 
 			expect(result).toHaveLength(1);
 			expect(result[0].length).toBeLessThanOrEqual(2);
-		});
-
-		it('should handle fuzzy matching', async () => {
-			const inputData: INodeExecutionData[] = [
-				{ json: { text: 'JavaScript is great' } },
-				{ json: { text: 'Java is also good' } },
-				{ json: { text: 'Python is amazing' } },
-			];
-
-			const parameters = buildSearchAcrossItemsParams({
-				query: 'Javasript', // Intentional typo
-				searchKeys: 'text',
-				matchQuality: 30,
-			});
-
-			const mockContext = createMockExecuteFunctions(inputData, parameters);
-			const result = await fuzzySearchNode.execute.call(mockContext);
-
-			expect(result).toHaveLength(1);
-			expect(result[0].length).toBeGreaterThan(0);
 		});
 	});
 

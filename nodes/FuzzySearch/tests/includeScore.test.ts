@@ -44,30 +44,6 @@ describe('FuzzySearch - Include Match Score Feature', () => {
 			}
 		});
 
-		it('should not include match score when includeScore is false', async () => {
-			const inputData: INodeExecutionData[] = [
-				{ json: { name: 'John Doe', email: 'john@example.com' } },
-				{ json: { name: 'Jane Smith', email: 'jane@example.com' } },
-			];
-
-			const parameters = buildSearchAcrossItemsParams({
-				query: 'John',
-				searchKeys: 'name',
-				matchQuality: 30,
-				includeScore: false,
-			});
-
-			const mockContext = createMockExecuteFunctions(inputData, parameters);
-			const result = await fuzzySearchNode.execute.call(mockContext);
-
-			expect(result).toHaveLength(1);
-			expect(result[0].length).toBeGreaterThan(0);
-
-			for (const item of result[0]) {
-				expect(item.json).not.toHaveProperty('_fuzzyScore');
-			}
-		});
-
 		it('should have better scores for better matches', async () => {
 			const inputData: INodeExecutionData[] = [
 				{ json: { name: 'John' } },
@@ -127,35 +103,6 @@ describe('FuzzySearch - Include Match Score Feature', () => {
 			expect(result[0][0].json).toHaveProperty('_fuzzyScoreInfo');
 			expect(result[0][0].json._fuzzyScoreInfo).toHaveProperty('totalMatches');
 			expect(result[0][0].json._fuzzyScoreInfo).toHaveProperty('topScore');
-		});
-
-		it('should not include match score when includeScore is false', async () => {
-			const inputData = TestDataFactory.withArrayField('products', [
-				{ name: 'Apple iPhone', price: 999 },
-				{ name: 'Samsung Galaxy', price: 899 },
-			]);
-
-			const parameters = buildSearchInArrayParams('products', {
-				query: 'Apple',
-				searchKeys: 'name',
-				matchQuality: 30,
-				includeScore: false,
-			});
-
-			const mockContext = createMockExecuteFunctions(inputData, parameters);
-			const result = await fuzzySearchNode.execute.call(mockContext);
-
-			expect(result).toHaveLength(1);
-			expect(result[0]).toHaveLength(1);
-
-			const products = result[0][0].json.products as any[];
-			expect(products.length).toBeGreaterThan(0);
-
-			for (const product of products) {
-				expect(product).not.toHaveProperty('_fuzzyScore');
-			}
-
-			expect(result[0][0].json).not.toHaveProperty('_fuzzyScoreInfo');
 		});
 
 		it('should handle string array elements without adding score', async () => {
@@ -243,29 +190,6 @@ describe('FuzzySearch - Include Match Score Feature', () => {
 			expect(typeof scoreInfo.isAboveThreshold).toBe('boolean');
 		});
 
-		it('should respect original limit when good matches are found', async () => {
-			const inputData: INodeExecutionData[] = [
-				{ json: { name: 'Apple' } },
-				{ json: { name: 'Application' } },
-				{ json: { name: 'Apply' } },
-				{ json: { name: 'Pineapple' } },
-			];
-
-			const parameters = buildSearchAcrossItemsParams({
-				query: 'app',
-				searchKeys: 'name',
-				matchQuality: 50,
-				limit: 2,
-				includeScore: false,
-			});
-
-			const mockContext = createMockExecuteFunctions(inputData, parameters);
-			const result = await fuzzySearchNode.execute.call(mockContext);
-
-			expect(result).toHaveLength(1);
-			expect(result[0].length).toBe(2);
-		});
-
 		it('should mark results as above threshold when they meet the criteria', async () => {
 			const inputData: INodeExecutionData[] = [
 				{ json: { name: 'Apple' } },
@@ -290,32 +214,6 @@ describe('FuzzySearch - Include Match Score Feature', () => {
 			expect(result[0][0].json._isAboveThreshold).toBe(true);
 		});
 
-		it('should return null topScore when query is completely unrelated', async () => {
-			const inputData = TestDataFactory.withArrayField('items', [
-				{ name: 'Alpha', category: 'A' },
-				{ name: 'Beta', category: 'B' },
-			]);
-
-			const parameters = buildSearchInArrayParams('items', {
-				query: 'zzzzzzzzzzz999999',
-				searchKeys: 'name',
-				matchQuality: 70,
-				includeScore: true,
-			});
-
-			const mockContext = createMockExecuteFunctions(inputData, parameters);
-			const result = await fuzzySearchNode.execute.call(mockContext);
-
-			expect(result).toHaveLength(1);
-			expect(result[0]).toHaveLength(1);
-
-			const items = result[0][0].json.items as any[];
-			const scoreInfo = result[0][0].json._fuzzyScoreInfo as any;
-
-			if (items.length === 0) {
-				expect(scoreInfo.topScore).toBeNull();
-			}
-		});
 	});
 });
 

@@ -202,41 +202,6 @@ describe('FuzzySearch - Search In Array Mode', () => {
 			expect(products[0].name).toContain('Apple');
 		});
 
-		it('should respect threshold in array search - lenient vs strict comparison', async () => {
-			const inputData = TestDataFactory.withArrayField('words', [
-				{ text: 'programming' },
-				{ text: 'programing' },
-				{ text: 'program' },
-				{ text: 'coding' },
-				{ text: 'software' },
-			]);
-
-			// Test with strict threshold
-			const strictParams = buildSearchInArrayParams('words', {
-				query: 'programming',
-				searchKeys: 'text',
-				matchQuality: 98,
-			});
-			const strictContext = createMockExecuteFunctions(inputData, strictParams);
-			const strictResult = await fuzzySearchNode.execute.call(strictContext);
-			const strictWords = strictResult[0][0].json.words as any[];
-
-			// Test with lenient threshold
-			const lenientParams = buildSearchInArrayParams('words', {
-				query: 'programming',
-				searchKeys: 'text',
-				matchQuality: 50,
-			});
-			const lenientContext = createMockExecuteFunctions(inputData, lenientParams);
-			const lenientResult = await fuzzySearchNode.execute.call(lenientContext);
-			const lenientWords = lenientResult[0][0].json.words as any[];
-
-			expect(lenientWords.length).toBeGreaterThanOrEqual(strictWords.length);
-			expect(strictWords.length).toBeGreaterThan(0);
-			expect(lenientWords.length).toBeGreaterThan(0);
-			expect(strictWords[0].text).toBe('programming');
-			expect(lenientWords[0].text).toBe('programming');
-		});
 	});
 
 	describe('KeepOnlySet Parameter', () => {

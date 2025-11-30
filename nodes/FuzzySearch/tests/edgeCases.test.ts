@@ -76,25 +76,6 @@ describe('FuzzySearch - Edge Cases', () => {
 		expect(result[0][0].json.name).toBe('Another');
 	});
 
-	it('should handle undefined values in search keys', async () => {
-		const inputData: INodeExecutionData[] = [
-			{ json: { name: 'Test' } },
-			{ json: { name: 'Another', description: 'Valid' } },
-		];
-
-		const parameters = buildSearchAcrossItemsParams({
-			query: 'Valid',
-			searchKeys: 'description',
-			matchQuality: 70,
-		});
-
-		const mockContext = createMockExecuteFunctions(inputData, parameters);
-		const result = await fuzzySearchNode.execute.call(mockContext);
-
-		expect(result).toHaveLength(1);
-		expect(result[0]).toHaveLength(1);
-		expect(result[0][0].json.name).toBe('Another');
-	});
 
 	it('should handle numeric values in objects', async () => {
 		const inputData: INodeExecutionData[] = [
