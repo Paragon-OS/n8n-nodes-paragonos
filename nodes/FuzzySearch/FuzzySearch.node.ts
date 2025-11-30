@@ -114,6 +114,13 @@ export class FuzzySearch implements INodeType {
 			default: false,
 			description: 'Whether to include the match score in the results. Score ranges from 0 (worst) to 1 (perfect match). Higher scores indicate better matches.',
 		},
+		{
+			displayName: 'Match Individual Words',
+			name: 'matchIndividualWords',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to split the query into individual words and match any of them. When enabled, "apple iphone" will match items containing either "apple" OR "iphone" or both. Results with more word matches rank higher.',
+		},
 	],
 };
 
@@ -129,6 +136,7 @@ export class FuzzySearch implements INodeType {
 			const limit = this.getNodeParameter('limit', itemIndex) as number;
 			const keepOnlySet = this.getNodeParameter('keepOnlySet', itemIndex) as boolean;
 			const includeScore = this.getNodeParameter('includeScore', itemIndex) as boolean;
+			const matchIndividualWords = this.getNodeParameter('matchIndividualWords', itemIndex) as boolean;
 
 			// Convert match quality percentage (0-100) to fuzzysort threshold (0.0 to 1.0)
 			// Fuzzysort uses positive decimal scores where 1.0 = perfect match
@@ -200,35 +208,102 @@ export class FuzzySearch implements INodeType {
 						searchableText = textParts.join(' ');
 					}
 
-						searchTargets.push({
-							item: currentItem,
-							index: i,
-							searchableText,
-						});
-					}
+					searchTargets.push({
+						item: currentItem,
+						index: i,
+						searchableText,
+					});
+				}
 
 				// Perform fuzzy search with progressive threshold lowering
-				let results = fuzzysort.go(query, searchTargets, {
-					key: 'searchableText',
-					threshold,
-					limit: limit > 0 ? limit : undefined,
-				});
-
-				// Track whether results met the original threshold
+				let results: any[];
 				let usedFallbackThreshold = false;
 
-				// If no results and we have search targets, progressively lower threshold to get at least one result
-				if (results.length === 0 && searchTargets.length > 0) {
-					const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
-					for (const fallbackThreshold of thresholds) {
-						results = fuzzysort.go(query, searchTargets, {
+				if (matchIndividualWords) {
+					// Split query into individual words and search for each
+					const words = query.trim().split(/\s+/).filter(w => w.length > 0);
+					const matchedItemsMap = new Map<number, { item: any; scores: number[]; totalScore: number }>();
+
+					for (const word of words) {
+						const wordResults = fuzzysort.go(word, searchTargets, {
 							key: 'searchableText',
-							threshold: fallbackThreshold,
-							limit: 1, // Just get the top match
+							threshold,
 						});
-						if (results.length > 0) {
-							usedFallbackThreshold = true;
-							break;
+
+						// Track matches per item
+						for (const result of wordResults) {
+							const itemIndex = result.obj.index;
+							if (!matchedItemsMap.has(itemIndex)) {
+								matchedItemsMap.set(itemIndex, {
+									item: result.obj,
+									scores: [],
+									totalScore: 0,
+								});
+							}
+							const matchInfo = matchedItemsMap.get(itemIndex)!;
+							matchInfo.scores.push(result.score);
+							matchInfo.totalScore += result.score;
+						}
+					}
+
+					// Convert to results array and sort by total score (higher is better)
+					results = Array.from(matchedItemsMap.values())
+						.map(matchInfo => ({
+							obj: matchInfo.item,
+							score: matchInfo.totalScore / matchInfo.scores.length, // Average score
+							_wordMatches: matchInfo.scores.length, // Track how many words matched
+						}))
+						.sort((a, b) => {
+							// First sort by number of word matches (more is better)
+							if (b._wordMatches !== a._wordMatches) {
+								return b._wordMatches - a._wordMatches;
+							}
+							// Then by average score (higher is better)
+							return b.score - a.score;
+						});
+
+					// Apply limit
+					if (limit > 0 && results.length > limit) {
+						results = results.slice(0, limit);
+					}
+
+					// If no results, try with fallback threshold
+					if (results.length === 0 && searchTargets.length > 0) {
+						const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
+						for (const fallbackThreshold of thresholds) {
+							const fallbackResults = fuzzysort.go(words[0] || query, searchTargets, {
+								key: 'searchableText',
+								threshold: fallbackThreshold,
+								limit: 1,
+							});
+							if (fallbackResults.length > 0) {
+								results = [{ obj: fallbackResults[0].obj, score: fallbackResults[0].score, _wordMatches: 1 }];
+								usedFallbackThreshold = true;
+								break;
+							}
+						}
+					}
+				} else {
+					// Original single-query search
+					results = fuzzysort.go(query, searchTargets, {
+						key: 'searchableText',
+						threshold,
+						limit: limit > 0 ? limit : undefined,
+					}) as unknown as any[];
+
+					// If no results and we have search targets, progressively lower threshold to get at least one result
+					if (results.length === 0 && searchTargets.length > 0) {
+						const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
+						for (const fallbackThreshold of thresholds) {
+							results = fuzzysort.go(query, searchTargets, {
+								key: 'searchableText',
+								threshold: fallbackThreshold,
+								limit: 1, // Just get the top match
+							}) as unknown as any[];
+							if (results.length > 0) {
+								usedFallbackThreshold = true;
+								break;
+							}
 						}
 					}
 				}
@@ -246,6 +321,10 @@ export class FuzzySearch implements INodeType {
 				if (includeScore) {
 					newItemJson._fuzzyScore = result.score;
 					newItemJson._isAboveThreshold = !usedFallbackThreshold;
+					// Add word match count if using individual word matching
+					if (matchIndividualWords && result._wordMatches) {
+						newItemJson._wordMatches = result._wordMatches;
+					}
 				}
 
 				returnData.push({
@@ -326,22 +405,88 @@ export class FuzzySearch implements INodeType {
 						searchableText = textParts.join(' ');
 					}
 
-					searchTargets.push({
-						element,
-						index: i,
-						searchableText,
+				searchTargets.push({
+					element,
+					index: i,
+					searchableText,
+				});
+			}
+
+			// Perform fuzzy search with progressive threshold lowering
+			let results: any[];
+			let usedFallbackThreshold = false;
+
+			if (matchIndividualWords) {
+				// Split query into individual words and search for each
+				const words = query.trim().split(/\s+/).filter(w => w.length > 0);
+				const matchedElementsMap = new Map<number, { element: any; scores: number[]; totalScore: number }>();
+
+				for (const word of words) {
+					const wordResults = fuzzysort.go(word, searchTargets, {
+						key: 'searchableText',
+						threshold,
 					});
+
+					// Track matches per element
+					for (const result of wordResults) {
+						const elementIndex = result.obj.index;
+						if (!matchedElementsMap.has(elementIndex)) {
+							matchedElementsMap.set(elementIndex, {
+								element: result.obj,
+								scores: [],
+								totalScore: 0,
+							});
+						}
+						const matchInfo = matchedElementsMap.get(elementIndex)!;
+						matchInfo.scores.push(result.score);
+						matchInfo.totalScore += result.score;
+					}
 				}
 
-				// Perform fuzzy search with progressive threshold lowering
-				let results = fuzzysort.go(query, searchTargets, {
+				// Convert to results array and sort by total score (higher is better)
+				results = Array.from(matchedElementsMap.values())
+					.map(matchInfo => ({
+						obj: matchInfo.element,
+						score: matchInfo.totalScore / matchInfo.scores.length, // Average score
+						_wordMatches: matchInfo.scores.length, // Track how many words matched
+					}))
+					.sort((a, b) => {
+						// First sort by number of word matches (more is better)
+						if (b._wordMatches !== a._wordMatches) {
+							return b._wordMatches - a._wordMatches;
+						}
+						// Then by average score (higher is better)
+						return b.score - a.score;
+					});
+
+				// Apply limit
+				if (limit > 0 && results.length > limit) {
+					results = results.slice(0, limit);
+				}
+
+				// If no results, try with fallback threshold
+				if (results.length === 0 && searchTargets.length > 0) {
+					const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
+					for (const fallbackThreshold of thresholds) {
+						const fallbackResults = fuzzysort.go(words[0] || query, searchTargets, {
+							key: 'searchableText',
+							threshold: fallbackThreshold,
+							limit: 1,
+						});
+						if (fallbackResults.length > 0) {
+							results = [{ obj: fallbackResults[0].obj, score: fallbackResults[0].score, _wordMatches: 1 }];
+							usedFallbackThreshold = true;
+							break;
+						}
+					}
+				}
+			} else {
+				// Original single-query search
+				results = fuzzysort.go(query, searchTargets, {
 					key: 'searchableText',
 					threshold,
 					limit: limit > 0 ? limit : undefined,
-				});
-
-				// Track whether results met the original threshold
-				let usedFallbackThreshold = false;
+				}) as unknown as any[];
 
 				// If no results and we have search targets, progressively lower threshold to get at least one result
 				if (results.length === 0 && searchTargets.length > 0) {
@@ -351,25 +496,31 @@ export class FuzzySearch implements INodeType {
 							key: 'searchableText',
 							threshold: fallbackThreshold,
 							limit: 1, // Just get the top match
-						});
+						}) as unknown as any[];
 						if (results.length > 0) {
 							usedFallbackThreshold = true;
 							break;
 						}
 					}
 				}
+			}
 
-				// Build filtered array
+			// Build filtered array
 				const filteredArray = results.map((result) => {
 					const element = result.obj.element;
 					
 					// If includeScore is enabled and element is an object, add the score
 					if (includeScore && typeof element === 'object' && element !== null && !Array.isArray(element)) {
-						return {
+						const scoreMetadata: IDataObject = {
 							...element,
 							_fuzzyScore: result.score,
 							_isAboveThreshold: !usedFallbackThreshold,
 						};
+						// Add word match count if using individual word matching
+						if (matchIndividualWords && result._wordMatches) {
+							scoreMetadata._wordMatches = result._wordMatches;
+						}
+						return scoreMetadata;
 					}
 					
 					return element;
