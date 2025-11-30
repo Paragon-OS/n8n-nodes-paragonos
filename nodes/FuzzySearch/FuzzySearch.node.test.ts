@@ -61,9 +61,10 @@ describe('FuzzySearch Node', () => {
 
 	describe('Node Description', () => {
 		it('should have correct node metadata', () => {
-			expect(fuzzySearchNode.description.displayName).toBe('FuzzySearch v1.2');
+			expect(fuzzySearchNode.description.displayName).toContain('FuzzySearch');
 			expect(fuzzySearchNode.description.name).toBe('fuzzySearch');
 			expect(fuzzySearchNode.description.version).toBe(1);
+			expect(fuzzySearchNode.description.group).toContain('transform');
 		});
 
 		it('should have two search modes', () => {
@@ -941,6 +942,229 @@ describe('FuzzySearch Node', () => {
 			const mockContext = createMockExecuteFunctions(inputData, parameters);
 
 			await expect(fuzzySearchNode.execute.call(mockContext)).rejects.toThrow();
+		});
+	});
+
+	describe('Include Match Score Feature', () => {
+		describe('Search Across Items Mode', () => {
+			it('should include match score when includeScore is true', async () => {
+				const inputData: INodeExecutionData[] = [
+					{ json: { name: 'John Doe', email: 'john@example.com' } },
+					{ json: { name: 'Jane Smith', email: 'jane@example.com' } },
+					{ json: { name: 'Jon Snow', email: 'jon@example.com' } },
+				];
+
+				const parameters = {
+					searchMode: 'searchAcrossItems',
+					query: 'John',
+					searchKeys: 'name',
+					matchQuality: 30,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0].length).toBeGreaterThan(0);
+
+				// Check that all results have a _fuzzyScore field
+				for (const item of result[0]) {
+					expect(item.json).toHaveProperty('_fuzzyScore');
+					expect(typeof item.json._fuzzyScore).toBe('number');
+					// Score should be a reasonable value (fuzzysort uses positive scores, higher is better)
+					expect(item.json._fuzzyScore).toBeGreaterThanOrEqual(-1000);
+					expect(item.json._fuzzyScore).toBeLessThanOrEqual(1000);
+				}
+			});
+
+			it('should not include match score when includeScore is false', async () => {
+				const inputData: INodeExecutionData[] = [
+					{ json: { name: 'John Doe', email: 'john@example.com' } },
+					{ json: { name: 'Jane Smith', email: 'jane@example.com' } },
+				];
+
+				const parameters = {
+					searchMode: 'searchAcrossItems',
+					query: 'John',
+					searchKeys: 'name',
+					matchQuality: 30,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: false,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0].length).toBeGreaterThan(0);
+
+				// Check that results do NOT have a _fuzzyScore field
+				for (const item of result[0]) {
+					expect(item.json).not.toHaveProperty('_fuzzyScore');
+				}
+			});
+
+			it('should have better scores for better matches', async () => {
+				const inputData: INodeExecutionData[] = [
+					{ json: { name: 'John' } },
+					{ json: { name: 'Jonathan' } },
+					{ json: { name: 'Johnny' } },
+				];
+
+				const parameters = {
+					searchMode: 'searchAcrossItems',
+					query: 'John',
+					searchKeys: 'name',
+					matchQuality: 0,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0].length).toBeGreaterThanOrEqual(2);
+
+				// The exact match "John" should have the best score (closest to 0 or highest value)
+				// Fuzzysort returns results sorted by score, so first result should be best
+				const firstScore = result[0][0].json._fuzzyScore as number;
+				const secondScore = result[0][1].json._fuzzyScore as number;
+
+				// In fuzzysort, higher scores are better (less negative)
+				expect(firstScore).toBeGreaterThanOrEqual(secondScore);
+			});
+		});
+
+		describe('Search in Array Field Mode', () => {
+			it('should include match score in array elements when includeScore is true', async () => {
+				const inputData: INodeExecutionData[] = [
+					{
+						json: {
+							products: [
+								{ name: 'Apple iPhone', price: 999 },
+								{ name: 'Samsung Galaxy', price: 899 },
+								{ name: 'Google Pixel', price: 799 },
+							],
+						},
+					},
+				];
+
+				const parameters = {
+					searchMode: 'searchInArray',
+					arrayField: 'products',
+					query: 'Apple',
+					searchKeys: 'name',
+					matchQuality: 30,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0]).toHaveLength(1);
+
+				const products = result[0][0].json.products as any[];
+				expect(products.length).toBeGreaterThan(0);
+
+				// Check that matched products have _fuzzyScore
+				for (const product of products) {
+					expect(product).toHaveProperty('_fuzzyScore');
+					expect(typeof product._fuzzyScore).toBe('number');
+				}
+
+				// Check that score info is added at item level
+				expect(result[0][0].json).toHaveProperty('_fuzzyScoreInfo');
+				expect(result[0][0].json._fuzzyScoreInfo).toHaveProperty('totalMatches');
+				expect(result[0][0].json._fuzzyScoreInfo).toHaveProperty('topScore');
+			});
+
+			it('should not include match score when includeScore is false', async () => {
+				const inputData: INodeExecutionData[] = [
+					{
+						json: {
+							products: [
+								{ name: 'Apple iPhone', price: 999 },
+								{ name: 'Samsung Galaxy', price: 899 },
+							],
+						},
+					},
+				];
+
+				const parameters = {
+					searchMode: 'searchInArray',
+					arrayField: 'products',
+					query: 'Apple',
+					searchKeys: 'name',
+					matchQuality: 30,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: false,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0]).toHaveLength(1);
+
+				const products = result[0][0].json.products as any[];
+				expect(products.length).toBeGreaterThan(0);
+
+				// Check that products do NOT have _fuzzyScore
+				for (const product of products) {
+					expect(product).not.toHaveProperty('_fuzzyScore');
+				}
+
+				// Check that score info is NOT added at item level
+				expect(result[0][0].json).not.toHaveProperty('_fuzzyScoreInfo');
+			});
+
+			it('should handle string array elements without adding score', async () => {
+				const inputData: INodeExecutionData[] = [
+					{
+						json: {
+							tags: ['apple', 'banana', 'orange', 'grape'],
+						},
+					},
+				];
+
+				const parameters = {
+					searchMode: 'searchInArray',
+					arrayField: 'tags',
+					query: 'apple',
+					searchKeys: '',
+					matchQuality: 30,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0]).toHaveLength(1);
+
+				const tags = result[0][0].json.tags as string[];
+				expect(tags.length).toBeGreaterThan(0);
+
+				// String elements should remain strings, not get score added
+				for (const tag of tags) {
+					expect(typeof tag).toBe('string');
+				}
+
+				// But score info should still be at item level
+				expect(result[0][0].json).toHaveProperty('_fuzzyScoreInfo');
+			});
 		});
 	});
 });

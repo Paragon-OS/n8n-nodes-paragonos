@@ -12,7 +12,7 @@ import {
 /** A node which allows you to perform fuzzy search on data. */
 export class FuzzySearch implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'FuzzySearch v1.2',
+		displayName: 'FuzzySearch v1.3',
 		name: 'fuzzySearch',
 		icon: 'file:FuzzySearch.svg',
 		group: ['transform'],
@@ -100,15 +100,22 @@ export class FuzzySearch implements INodeType {
 				default: 50,
 				description: 'Max number of results to return',
 			},
-			{
-				displayName: 'Keep Only Set',
-				name: 'keepOnlySet',
-				type: 'boolean',
-				default: false,
-				description: 'Whether only the values set on this node should be kept and all others removed',
-			},
-		],
-	};
+		{
+			displayName: 'Keep Only Set',
+			name: 'keepOnlySet',
+			type: 'boolean',
+			default: false,
+			description: 'Whether only the values set on this node should be kept and all others removed',
+		},
+		{
+			displayName: 'Include Match Score',
+			name: 'includeScore',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to include the match score in the results. Score ranges from 0 (worst) to 1 (perfect match). Higher scores indicate better matches.',
+		},
+	],
+};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
@@ -121,6 +128,7 @@ export class FuzzySearch implements INodeType {
 			const matchQuality = this.getNodeParameter('matchQuality', itemIndex) as number;
 			const limit = this.getNodeParameter('limit', itemIndex) as number;
 			const keepOnlySet = this.getNodeParameter('keepOnlySet', itemIndex) as boolean;
+			const includeScore = this.getNodeParameter('includeScore', itemIndex) as boolean;
 
 			// Convert match quality percentage (0-100) to fuzzysort threshold (0.0 to 1.0)
 			// Fuzzysort uses positive decimal scores where 1.0 = perfect match
@@ -180,23 +188,28 @@ export class FuzzySearch implements INodeType {
 						limit: limit > 0 ? limit : undefined,
 					});
 
-					// Build return data from results
-					for (const result of results) {
-						const originalItem = result.obj.item;
-						let newItemJson: IDataObject = {};
+				// Build return data from results
+				for (const result of results) {
+					const originalItem = result.obj.item;
+					let newItemJson: IDataObject = {};
 
-						if (!keepOnlySet) {
-							newItemJson = deepCopy(originalItem.json);
-						}
-
-						returnData.push({
-							json: newItemJson,
-							binary: originalItem.binary,
-							pairedItem: {
-								item: result.obj.index,
-							},
-						});
+					if (!keepOnlySet) {
+						newItemJson = deepCopy(originalItem.json);
 					}
+
+					// Add match score if requested
+					if (includeScore) {
+						newItemJson._fuzzyScore = result.score;
+					}
+
+					returnData.push({
+						json: newItemJson,
+						binary: originalItem.binary,
+						pairedItem: {
+							item: result.obj.index,
+						},
+					});
+				}
 
 					// Since we processed all items, break out of the main loop
 					break;
@@ -255,7 +268,19 @@ export class FuzzySearch implements INodeType {
 				});
 
 				// Build filtered array
-				const filteredArray = results.map((result) => result.obj.element);
+				const filteredArray = results.map((result) => {
+					const element = result.obj.element;
+					
+					// If includeScore is enabled and element is an object, add the score
+					if (includeScore && typeof element === 'object' && element !== null && !Array.isArray(element)) {
+						return {
+							...element,
+							_fuzzyScore: result.score,
+						};
+					}
+					
+					return element;
+				});
 
 				// Create new item with filtered array
 				let newItemJson: IDataObject = {};
@@ -265,6 +290,14 @@ export class FuzzySearch implements INodeType {
 				}
 
 				set(newItemJson, arrayField, filteredArray);
+				
+				// For array search, also add score info at the item level if requested
+				if (includeScore) {
+					newItemJson._fuzzyScoreInfo = {
+						totalMatches: results.length,
+						topScore: results.length > 0 ? results[0].score : null,
+					};
+				}
 
 				returnData.push({
 					json: newItemJson,
