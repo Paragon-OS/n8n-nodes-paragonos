@@ -12,7 +12,7 @@ import {
 /** A node which allows you to perform fuzzy search on data. */
 export class FuzzySearch implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'FuzzySearch v1.0',
+		displayName: 'FuzzySearch v1.1',
 		name: 'fuzzySearch',
 		icon: 'file:FuzzySearch.svg',
 		group: ['transform'],
