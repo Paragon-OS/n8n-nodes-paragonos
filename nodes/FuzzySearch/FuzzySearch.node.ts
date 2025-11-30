@@ -86,9 +86,9 @@ export class FuzzySearch implements INodeType {
 				maxValue: 100,
 				numberPrecision: 0,
 			},
-			default: 30,
-			description: 'Minimum match quality percentage (0-100%). Higher = stricter matching. 100% = perfect matches only, 50% = balanced, 0% = accept any similarity.',
-			placeholder: '30',
+			default: 70,
+			description: 'Minimum match quality percentage (0-100%). Higher = stricter. 100% = perfect match only, 90%+ = very strict, 70% = balanced, 50% = lenient, 0% = accept anything.',
+			placeholder: '70',
 		},
 			{
 				displayName: 'Limit',
@@ -122,11 +122,12 @@ export class FuzzySearch implements INodeType {
 			const limit = this.getNodeParameter('limit', itemIndex) as number;
 			const keepOnlySet = this.getNodeParameter('keepOnlySet', itemIndex) as boolean;
 
-			// Convert match quality percentage (0-100) to fuzzysort threshold (-10000 to 0)
-			// 100% = 0 (perfect match only)
-			// 50% = -5000 (balanced)
-			// 0% = -10000 (very lenient)
-			const threshold = matchQuality === 100 ? 0 : -((100 - matchQuality) * 100);
+			// Convert match quality percentage (0-100) to fuzzysort threshold (0.0 to 1.0)
+			// Fuzzysort uses positive decimal scores where 1.0 = perfect match
+			// 100% = 1.0 (perfect match only)
+			// 50% = 0.5 (balanced)
+			// 0% = 0.0 (accept anything)
+			const threshold = matchQuality / 100;
 
 			const searchKeys = searchKeysRaw
 				.split('\n')

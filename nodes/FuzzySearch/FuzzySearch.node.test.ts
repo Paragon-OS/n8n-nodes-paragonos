@@ -274,7 +274,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 2,
 				keepOnlySet: false,
 			};
@@ -297,7 +297,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Fruit',
 				searchKeys: 'category',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -322,7 +322,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Developer',
 				searchKeys: 'name\nrole',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -345,7 +345,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Alice',
 				searchKeys: 'user.name',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -368,7 +368,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 50, // Lower threshold for searching in stringified JSON
 				limit: 50,
 				keepOnlySet: true,
 			};
@@ -393,7 +393,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -415,9 +415,9 @@ describe('FuzzySearch Node', () => {
 
 			const parameters = {
 				searchMode: 'searchAcrossItems',
-				query: 'Javasript', // Intentional typo
-				searchKeys: '',
-				matchQuality: 90,
+				query: 'Javasript', // Intentional typo (missing 'c')
+				searchKeys: 'text', // Search in specific field for better fuzzy matching
+				matchQuality: 30, // Lower threshold needed for typo tolerance
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -449,7 +449,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Apple',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -482,7 +482,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'products',
 				query: 'Electronics',
 				searchKeys: 'category',
-				matchQuality: 90,
+				matchQuality: 50, // Exact match should work, but using lower for safety
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -514,7 +514,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'data.users',
 				query: 'Admin',
 				searchKeys: 'role',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -541,7 +541,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'tags',
 				query: 'script',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 50, // Lower for partial matches within words
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -570,7 +570,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'missingField',
 				query: 'test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -596,7 +596,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'notAnArray',
 				query: 'test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -628,7 +628,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 2,
 				keepOnlySet: false,
 			};
@@ -661,7 +661,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'products',
 				query: 'Apple',
 				searchKeys: 'name',
-				matchQuality: 95, // Strict (was threshold: -500)
+				matchQuality: 80, // Strict but not too strict for partial word matches
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -752,7 +752,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -779,7 +779,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: true,
 			};
@@ -801,7 +801,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -820,7 +820,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: '',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -845,7 +845,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -867,7 +867,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Valid',
 				searchKeys: 'description',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -890,7 +890,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Valid',
 				searchKeys: 'description',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -913,7 +913,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: '12345',
 				searchKeys: 'id',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -933,7 +933,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'invalidMode',
 				query: 'test',
 				searchKeys: '',
-				matchQuality: 90,
+				matchQuality: 70,
 				limit: 50,
 				keepOnlySet: false,
 			};

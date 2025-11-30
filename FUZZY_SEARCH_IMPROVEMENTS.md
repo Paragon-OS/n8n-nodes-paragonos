@@ -46,32 +46,43 @@ Added **9 new unit tests** specifically for threshold/match quality behavior:
     minValue: 0,
     maxValue: 100,
   },
-  default: 30,
+  default: 70,
   description: 'Minimum match quality percentage (0-100%). Higher = stricter matching. 100% = perfect matches only, 50% = balanced, 0% = accept any similarity.'
 }
 ```
 
 ### 3. ✅ Automatic Conversion Formula
 
-The implementation now converts the intuitive percentage to the fuzzysort threshold:
+**IMPORTANT FIX:** Discovered that fuzzysort uses **positive decimal scores (0.0 to 1.0)**, not negative values!
+
+The implementation now correctly converts the intuitive percentage to the fuzzysort threshold:
 
 ```typescript
-// Convert match quality percentage (0-100) to fuzzysort threshold (-10000 to 0)
-// 100% = 0 (perfect match only)
-// 50% = -5000 (balanced)
-// 0% = -10000 (very lenient)
-const threshold = matchQuality === 100 ? 0 : -((100 - matchQuality) * 100);
+// Convert match quality percentage (0-100) to fuzzysort threshold (0.0 to 1.0)
+// Fuzzysort uses positive decimal scores where 1.0 = perfect match
+// 100% = 1.0 (perfect match only)
+// 50% = 0.5 (balanced)
+// 0% = 0.0 (accept anything)
+const threshold = matchQuality / 100;
 ```
 
 **Conversion Examples:**
-- `100%` → threshold `0` (perfect matches only)
-- `99%` → threshold `-100` (very strict)
-- `98%` → threshold `-200` (strict)
-- `95%` → threshold `-500` (moderately strict)
-- `90%` → threshold `-1000` (balanced, old default)
-- `50%` → threshold `-5000` (lenient)
-- `30%` → threshold `-7000` (very lenient, new default)
-- `0%` → threshold `-10000` (accept anything)
+- `100%` → threshold `1.0` (perfect matches only)
+- `99%` → threshold `0.99` (very strict)
+- `95%` → threshold `0.95` (strict)
+- `90%` → threshold `0.90` (moderately strict)
+- `70%` → threshold `0.70` (balanced, new default)
+- `50%` → threshold `0.50` (lenient)
+- `30%` → threshold `0.30` (very lenient)
+- `0%` → threshold `0.0` (accept anything)
+
+**How Fuzzysort Scoring Works:**
+- Score of **1.0** = perfect exact match
+- Score of **0.96+** = very close (e.g., "test" vs "tests")
+- Score of **0.90+** = close with minor differences
+- Score of **0.70+** = reasonable match
+- Score of **0.50+** = partial match
+- Score of **<0.50** = weak/distant match
 
 ## Test Results
 
@@ -108,8 +119,14 @@ In your n8n workflow, set **Match Quality (%)**:
 
 ## Migration Note
 
-If you were using the old `threshold` parameter in workflows, it will need to be updated to `matchQuality` with the percentage equivalent:
-- Old threshold `-1000` → New matchQuality `90%`
-- Old threshold `-5000` → New matchQuality `50%`
-- Old threshold `0` → New matchQuality `100%`
+If you were using the old `threshold` parameter, note that it was **incorrectly implemented**. The old implementation used negative values which fuzzysort doesn't actually support properly. The new implementation uses the correct positive decimal thresholds (0.0-1.0) internally.
+
+**Recommended Match Quality Settings:**
+- **100%** - Only perfect matches ("test" finds only "test")
+- **95-99%** - Very strict ("test" finds "test", "tests")
+- **90%** - Strict but reasonable
+- **70%** - **Balanced (NEW DEFAULT)** - Good for most use cases
+- **50%** - Lenient, catches partial matches
+- **30%** - Very lenient, good for typo tolerance
+- **0-20%** - Extremely lenient, may return many weak matches
 
