@@ -154,25 +154,51 @@ export class FuzzySearch implements INodeType {
 						searchableText: string;
 					}> = [];
 
-					// Prepare all items for searching
-					for (let i = 0; i < items.length; i++) {
-						const currentItem = items[i];
-						let searchableText = '';
+				// Prepare all items for searching
+				for (let i = 0; i < items.length; i++) {
+					const currentItem = items[i];
+					let searchableText = '';
 
-						if (searchKeys.length === 0) {
-							// Search entire JSON as string
-							searchableText = JSON.stringify(currentItem.json);
-						} else {
-							// Search specific keys
-							const textParts: string[] = [];
-							for (const key of searchKeys) {
-								const value = get(currentItem.json, key);
-								if (value !== undefined && value !== null) {
-									textParts.push(typeof value === 'string' ? value : JSON.stringify(value));
+					if (searchKeys.length === 0) {
+						// Search all fields - extract all values from the object
+						const extractValues = (obj: any): string[] => {
+							const values: string[] = [];
+							for (const key in obj) {
+								if (obj.hasOwnProperty(key)) {
+									const value = obj[key];
+									if (value !== undefined && value !== null) {
+										if (typeof value === 'object' && !Array.isArray(value)) {
+											// Recursively extract from nested objects
+											values.push(...extractValues(value));
+										} else if (Array.isArray(value)) {
+											// Extract from array elements
+											for (const item of value) {
+												if (typeof item === 'object' && item !== null) {
+													values.push(...extractValues(item));
+												} else if (item !== null && item !== undefined) {
+													values.push(String(item));
+												}
+											}
+										} else {
+											values.push(String(value));
+										}
+									}
 								}
 							}
-							searchableText = textParts.join(' ');
+							return values;
+						};
+						searchableText = extractValues(currentItem.json).join(' ');
+					} else {
+						// Search specific keys
+						const textParts: string[] = [];
+						for (const key of searchKeys) {
+							const value = get(currentItem.json, key);
+							if (value !== undefined && value !== null) {
+								textParts.push(typeof value === 'string' ? value : JSON.stringify(value));
+							}
 						}
+						searchableText = textParts.join(' ');
+					}
 
 						searchTargets.push({
 							item: currentItem,
@@ -261,7 +287,34 @@ export class FuzzySearch implements INodeType {
 					if (typeof element === 'string') {
 						searchableText = element;
 					} else if (searchKeys.length === 0) {
-						searchableText = JSON.stringify(element);
+						// Search all fields - extract all values from the object
+						const extractValues = (obj: any): string[] => {
+							const values: string[] = [];
+							for (const key in obj) {
+								if (obj.hasOwnProperty(key)) {
+									const value = obj[key];
+									if (value !== undefined && value !== null) {
+										if (typeof value === 'object' && !Array.isArray(value)) {
+											// Recursively extract from nested objects
+											values.push(...extractValues(value));
+										} else if (Array.isArray(value)) {
+											// Extract from array elements
+											for (const item of value) {
+												if (typeof item === 'object' && item !== null) {
+													values.push(...extractValues(item));
+												} else if (item !== null && item !== undefined) {
+													values.push(String(item));
+												}
+											}
+										} else {
+											values.push(String(value));
+										}
+									}
+								}
+							}
+							return values;
+						};
+						searchableText = extractValues(element).join(' ');
 					} else {
 						const textParts: string[] = [];
 						for (const key of searchKeys) {
