@@ -1765,6 +1765,49 @@ describe('FuzzySearch Node', () => {
 					expect(result[0][0].json.name).toBe('Apple Samsung Comparison');
 				}
 			});
+
+			it('should demonstrate score difference between single word modes', async () => {
+				const inputData: INodeExecutionData[] = [
+					{ json: { name: 'Clemens Ley' } },
+				];
+
+				// Test with matchIndividualWords: false
+				const params1 = {
+					searchMode: 'searchAcrossItems',
+					query: 'ley',
+					searchKeys: 'name',
+					matchQuality: 70,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+					matchIndividualWords: false,
+				};
+
+				const mockContext1 = createMockExecuteFunctions(inputData, params1);
+				const result1 = await fuzzySearchNode.execute.call(mockContext1);
+
+				// Test with matchIndividualWords: true
+				const params2 = {
+					searchMode: 'searchAcrossItems',
+					query: 'ley',
+					searchKeys: 'name',
+					matchQuality: 70,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+					matchIndividualWords: true,
+				};
+
+				const mockContext2 = createMockExecuteFunctions(inputData, params2);
+				const result2 = await fuzzySearchNode.execute.call(mockContext2);
+
+				// For single word, scores should be identical
+				expect(result1[0][0].json._fuzzyScore).toBe(result2[0][0].json._fuzzyScore);
+				
+				// But _wordMatches should only be present when matchIndividualWords is true
+				expect(result1[0][0].json._wordMatches).toBeUndefined();
+				expect(result2[0][0].json._wordMatches).toBe(1);
+			});
 		});
 	});
 });
