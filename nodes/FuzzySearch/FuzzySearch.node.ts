@@ -188,6 +188,9 @@ export class FuzzySearch implements INodeType {
 					limit: limit > 0 ? limit : undefined,
 				});
 
+				// Track whether results met the original threshold
+				let usedFallbackThreshold = false;
+
 				// If no results and we have search targets, progressively lower threshold to get at least one result
 				if (results.length === 0 && searchTargets.length > 0) {
 					const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
@@ -197,7 +200,10 @@ export class FuzzySearch implements INodeType {
 							threshold: fallbackThreshold,
 							limit: 1, // Just get the top match
 						});
-						if (results.length > 0) break;
+						if (results.length > 0) {
+							usedFallbackThreshold = true;
+							break;
+						}
 					}
 				}
 
@@ -213,6 +219,7 @@ export class FuzzySearch implements INodeType {
 				// Add match score if requested
 				if (includeScore) {
 					newItemJson._fuzzyScore = result.score;
+					newItemJson._isAboveThreshold = !usedFallbackThreshold;
 				}
 
 				returnData.push({
@@ -280,6 +287,9 @@ export class FuzzySearch implements INodeType {
 					limit: limit > 0 ? limit : undefined,
 				});
 
+				// Track whether results met the original threshold
+				let usedFallbackThreshold = false;
+
 				// If no results and we have search targets, progressively lower threshold to get at least one result
 				if (results.length === 0 && searchTargets.length > 0) {
 					const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
@@ -289,7 +299,10 @@ export class FuzzySearch implements INodeType {
 							threshold: fallbackThreshold,
 							limit: 1, // Just get the top match
 						});
-						if (results.length > 0) break;
+						if (results.length > 0) {
+							usedFallbackThreshold = true;
+							break;
+						}
 					}
 				}
 
@@ -302,6 +315,7 @@ export class FuzzySearch implements INodeType {
 						return {
 							...element,
 							_fuzzyScore: result.score,
+							_isAboveThreshold: !usedFallbackThreshold,
 						};
 					}
 					
@@ -322,6 +336,7 @@ export class FuzzySearch implements INodeType {
 					newItemJson._fuzzyScoreInfo = {
 						totalMatches: results.length,
 						topScore: results.length > 0 ? results[0].score : null,
+						isAboveThreshold: !usedFallbackThreshold,
 					};
 				}
 

@@ -1193,6 +1193,9 @@ describe('FuzzySearch Node', () => {
 				expect(result[0].length).toBeGreaterThanOrEqual(1);
 				// Should have score since includeScore is true
 				expect(result[0][0].json).toHaveProperty('_fuzzyScore');
+				// Should indicate it used fallback threshold
+				expect(result[0][0].json).toHaveProperty('_isAboveThreshold');
+				expect(result[0][0].json._isAboveThreshold).toBe(false);
 			});
 
 			it('should return topScore in array search even with poor matches', async () => {
@@ -1230,6 +1233,9 @@ describe('FuzzySearch Node', () => {
 				expect(scoreInfo.totalMatches).toBeGreaterThanOrEqual(1);
 				expect(scoreInfo.topScore).not.toBeNull();
 				expect(typeof scoreInfo.topScore).toBe('number');
+				// Should indicate threshold status
+				expect(scoreInfo).toHaveProperty('isAboveThreshold');
+				expect(typeof scoreInfo.isAboveThreshold).toBe('boolean');
 			});
 
 			it('should respect original limit when good matches are found', async () => {
@@ -1256,6 +1262,34 @@ describe('FuzzySearch Node', () => {
 				expect(result).toHaveLength(1);
 				// Should respect the limit when good matches are found
 				expect(result[0].length).toBe(2);
+			});
+
+			it('should mark results as above threshold when they meet the criteria', async () => {
+				const inputData: INodeExecutionData[] = [
+					{ json: { name: 'Apple' } },
+					{ json: { name: 'Application' } },
+					{ json: { name: 'Banana' } },
+				];
+
+				const parameters = {
+					searchMode: 'searchAcrossItems',
+					query: 'Apple',
+					searchKeys: 'name',
+					matchQuality: 70,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0].length).toBeGreaterThanOrEqual(1);
+				
+				// First result should be exact match and above threshold
+				expect(result[0][0].json).toHaveProperty('_isAboveThreshold');
+				expect(result[0][0].json._isAboveThreshold).toBe(true);
 			});
 
 			it('should return null topScore when query is completely unrelated', async () => {
