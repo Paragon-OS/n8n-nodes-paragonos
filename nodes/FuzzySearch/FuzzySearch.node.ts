@@ -12,7 +12,7 @@ import {
 /** A node which allows you to perform fuzzy search on data. */
 export class FuzzySearch implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'FuzzySearch v1.1',
+		displayName: 'FuzzySearch v1.2',
 		name: 'fuzzySearch',
 		icon: 'file:FuzzySearch.svg',
 		group: ['transform'],
@@ -77,18 +77,19 @@ export class FuzzySearch implements INodeType {
 				description: 'Field names to search in, one per line. Leave empty to search entire string/object. Supports dot notation (e.g., "name", "user.email").',
 				placeholder: 'name\ndescription\nuser.email',
 			},
-			{
-				displayName: 'Threshold',
-				name: 'threshold',
-				type: 'number',
-				typeOptions: {
-					minValue: -10000,
-					maxValue: 0,
-					numberPrecision: 0,
-				},
-				default: -1000,
-				description: 'Minimum score to include in results. Lower (more negative) = more lenient. Default is -1000. Perfect match = 0.',
+		{
+			displayName: 'Match Quality (%)',
+			name: 'matchQuality',
+			type: 'number',
+			typeOptions: {
+				minValue: 0,
+				maxValue: 100,
+				numberPrecision: 0,
 			},
+			default: 30,
+			description: 'Minimum match quality percentage (0-100%). Higher = stricter matching. 100% = perfect matches only, 50% = balanced, 0% = accept any similarity.',
+			placeholder: '30',
+		},
 			{
 				displayName: 'Limit',
 				name: 'limit',
@@ -117,9 +118,15 @@ export class FuzzySearch implements INodeType {
 			const searchMode = this.getNodeParameter('searchMode', itemIndex) as string;
 			const query = this.getNodeParameter('query', itemIndex) as string;
 			const searchKeysRaw = this.getNodeParameter('searchKeys', itemIndex, '') as string;
-			const threshold = this.getNodeParameter('threshold', itemIndex) as number;
+			const matchQuality = this.getNodeParameter('matchQuality', itemIndex) as number;
 			const limit = this.getNodeParameter('limit', itemIndex) as number;
 			const keepOnlySet = this.getNodeParameter('keepOnlySet', itemIndex) as boolean;
+
+			// Convert match quality percentage (0-100) to fuzzysort threshold (-10000 to 0)
+			// 100% = 0 (perfect match only)
+			// 50% = -5000 (balanced)
+			// 0% = -10000 (very lenient)
+			const threshold = matchQuality === 100 ? 0 : -((100 - matchQuality) * 100);
 
 			const searchKeys = searchKeysRaw
 				.split('\n')

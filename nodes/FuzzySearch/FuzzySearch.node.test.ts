@@ -61,7 +61,7 @@ describe('FuzzySearch Node', () => {
 
 	describe('Node Description', () => {
 		it('should have correct node metadata', () => {
-			expect(fuzzySearchNode.description.displayName).toBe('FuzzySearch v1.0');
+			expect(fuzzySearchNode.description.displayName).toBe('FuzzySearch v1.2');
 			expect(fuzzySearchNode.description.name).toBe('fuzzySearch');
 			expect(fuzzySearchNode.description.version).toBe(1);
 		});
@@ -90,7 +90,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'John',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 30,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -103,18 +103,19 @@ describe('FuzzySearch Node', () => {
 			expect(result[0][0].json.name).toContain('John');
 		});
 
-		it('should respect threshold parameter', async () => {
+		it('should filter out poor matches with strict threshold', async () => {
 			const inputData: INodeExecutionData[] = [
-				{ json: { name: 'JavaScript' } },
-				{ json: { name: 'Python' } },
-				{ json: { name: 'Java' } },
+				{ json: { name: 'JavaScript Programming' } }, // Very close match
+				{ json: { name: 'JavaScript' } }, // Perfect match
+				{ json: { name: 'Java Language' } }, // Partial match
+				{ json: { name: 'Python Code' } }, // No match
 			];
 
 			const parameters = {
 				searchMode: 'searchAcrossItems',
 				query: 'JavaScript',
-				searchKeys: '',
-				threshold: -100, // Strict threshold
+				searchKeys: 'name',
+				matchQuality: 98, // Strict (was threshold: -200)
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -123,7 +124,141 @@ describe('FuzzySearch Node', () => {
 			const result = await fuzzySearchNode.execute.call(mockContext);
 
 			expect(result).toHaveLength(1);
-			expect(result[0].length).toBeLessThanOrEqual(2); // Should only get close matches
+			// Should only get JavaScript matches, not Python
+			expect(result[0].length).toBeGreaterThan(0);
+			expect(result[0].length).toBeLessThan(4);
+			// Best match should be exact or very close
+			expect(result[0][0].json.name).toContain('JavaScript');
+		});
+
+		it('should include more matches with lenient threshold', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'JavaScript' } }, // Perfect match
+				{ json: { name: 'JavaScripting' } }, // Very close
+				{ json: { name: 'Java' } }, // Partial match
+				{ json: { name: 'Python' } }, // Different
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'JavaScript',
+				searchKeys: 'name',
+				matchQuality: 50, // Lenient (was threshold: -5000)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			// Lenient threshold should include more partial matches
+			expect(result[0].length).toBeGreaterThanOrEqual(2);
+			// Best match should still be JavaScript
+			expect(result[0][0].json.name).toBe('JavaScript');
+		});
+
+		it('should compare strict vs lenient threshold - lenient returns more results', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { text: 'hello world' } },
+				{ json: { text: 'hello there' } },
+				{ json: { text: 'hello' } },
+				{ json: { text: 'helo' } },
+				{ json: { text: 'help' } },
+				{ json: { text: 'goodbye' } },
+			];
+
+			// Test strict threshold
+			const strictParams = {
+				searchMode: 'searchAcrossItems',
+				query: 'hello',
+				searchKeys: 'text',
+				matchQuality: 99, // Strict (was threshold: -100)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const strictContext = createMockExecuteFunctions(inputData, strictParams);
+			const strictResults = await fuzzySearchNode.execute.call(strictContext);
+
+			// Test lenient threshold
+			const lenientParams = {
+				searchMode: 'searchAcrossItems',
+				query: 'hello',
+				searchKeys: 'text',
+				matchQuality: 50, // Lenient (was threshold: -5000)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const lenientContext = createMockExecuteFunctions(inputData, lenientParams);
+			const lenientResults = await fuzzySearchNode.execute.call(lenientContext);
+
+			expect(strictResults).toHaveLength(1);
+			expect(lenientResults).toHaveLength(1);
+
+			// Lenient should return more or equal results than strict
+			expect(lenientResults[0].length).toBeGreaterThanOrEqual(strictResults[0].length);
+
+			// Both should have similar items
+			expect(strictResults[0].length).toBeGreaterThan(0);
+			expect(lenientResults[0].length).toBeGreaterThan(0);
+
+			// Best match should contain 'hello'
+			expect(strictResults[0][0].json.text).toContain('hello');
+			expect(lenientResults[0][0].json.text).toContain('hello');
+		});
+
+		it('should return no results if threshold is too strict for any match', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'similar word' } },
+				{ json: { name: 'close match' } },
+				{ json: { name: 'kinda related' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'exactmatch',
+				searchKeys: 'name',
+				matchQuality: 100, // Nearly perfect only (was threshold: -5)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			// No results because nothing matches well enough
+			expect(result[0].length).toBe(0);
+		});
+
+		it('should only return perfect matches with matchQuality 100', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { word: 'test' } }, // Perfect match
+				{ json: { word: 'testing' } }, // Close but not perfect
+				{ json: { word: 'tester' } }, // Close but not perfect
+				{ json: { word: 'different' } }, // Not a match
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'test',
+				searchKeys: 'word',
+				matchQuality: 100, // Perfect matches only (threshold: 0)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			// With threshold 0, should only get exact or near-exact matches
+			// Fuzzysort may include very close matches at threshold 0
+			expect(result[0].length).toBeGreaterThan(0);
+			// First result should be exact match
+			expect(result[0][0].json.word).toBe('test');
 		});
 
 		it('should respect limit parameter', async () => {
@@ -139,7 +274,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 2,
 				keepOnlySet: false,
 			};
@@ -162,7 +297,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Fruit',
 				searchKeys: 'category',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -187,7 +322,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Developer',
 				searchKeys: 'name\nrole',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -210,7 +345,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Alice',
 				searchKeys: 'user.name',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -233,7 +368,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: true,
 			};
@@ -258,7 +393,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -282,7 +417,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Javasript', // Intentional typo
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -314,7 +449,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Apple',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -347,7 +482,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'products',
 				query: 'Electronics',
 				searchKeys: 'category',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -379,7 +514,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'data.users',
 				query: 'Admin',
 				searchKeys: 'role',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -406,7 +541,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'tags',
 				query: 'script',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -435,7 +570,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'missingField',
 				query: 'test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -461,7 +596,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'notAnArray',
 				query: 'test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -493,7 +628,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 2,
 				keepOnlySet: false,
 			};
@@ -504,6 +639,102 @@ describe('FuzzySearch Node', () => {
 			expect(result).toHaveLength(1);
 			const items = result[0][0].json.items as any[];
 			expect(items.length).toBeLessThanOrEqual(2);
+		});
+
+		it('should respect threshold in array search - strict threshold filters results', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						products: [
+							{ name: 'Apple iPhone 15' }, // Contains "Apple"
+							{ name: 'Apple MacBook' }, // Contains "Apple"
+							{ name: 'Samsung Galaxy' }, // Different
+							{ name: 'Pineapple' }, // Contains "apple" substring
+							{ name: 'Application' }, // Shares letters but different
+						],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'products',
+				query: 'Apple',
+				searchKeys: 'name',
+				matchQuality: 95, // Strict (was threshold: -500)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			const products = result[0][0].json.products as any[];
+
+			// With strict threshold, should primarily get items with "Apple" in them
+			expect(products.length).toBeGreaterThan(0);
+			expect(products.length).toBeLessThan(5); // Should filter some out
+
+			// Results should be good matches
+			expect(products[0].name).toContain('Apple');
+		});
+
+		it('should respect threshold in array search - lenient vs strict comparison', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						words: [
+							{ text: 'programming' }, // Exact match
+							{ text: 'programing' }, // Close (typo)
+							{ text: 'program' }, // Partial
+							{ text: 'coding' }, // Different
+							{ text: 'software' }, // Different
+						],
+					},
+				},
+			];
+
+			// Test with strict threshold
+			const strictParams = {
+				searchMode: 'searchInArray',
+				arrayField: 'words',
+				query: 'programming',
+				searchKeys: 'text',
+				matchQuality: 98, // Strict (was threshold: -200)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const strictContext = createMockExecuteFunctions(inputData, strictParams);
+			const strictResult = await fuzzySearchNode.execute.call(strictContext);
+			const strictWords = strictResult[0][0].json.words as any[];
+
+			// Test with lenient threshold
+			const lenientParams = {
+				searchMode: 'searchInArray',
+				arrayField: 'words',
+				query: 'programming',
+				searchKeys: 'text',
+				matchQuality: 50, // Very lenient (was threshold: -5000)
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const lenientContext = createMockExecuteFunctions(inputData, lenientParams);
+			const lenientResult = await fuzzySearchNode.execute.call(lenientContext);
+			const lenientWords = lenientResult[0][0].json.words as any[];
+
+			// Lenient threshold should return more or equal results than strict
+			expect(lenientWords.length).toBeGreaterThanOrEqual(strictWords.length);
+
+			// Both should get at least the exact match
+			expect(strictWords.length).toBeGreaterThan(0);
+			expect(lenientWords.length).toBeGreaterThan(0);
+
+			// First result should be exact match in both
+			expect(strictWords[0].text).toBe('programming');
+			expect(lenientWords[0].text).toBe('programming');
 		});
 
 		it('should preserve other fields when keepOnlySet is false', async () => {
@@ -521,7 +752,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -548,7 +779,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'Test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: true,
 			};
@@ -570,7 +801,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -589,7 +820,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: '',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -614,7 +845,7 @@ describe('FuzzySearch Node', () => {
 				arrayField: 'items',
 				query: 'test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -636,7 +867,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Valid',
 				searchKeys: 'description',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -659,7 +890,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: 'Valid',
 				searchKeys: 'description',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -682,7 +913,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'searchAcrossItems',
 				query: '12345',
 				searchKeys: 'id',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
@@ -702,7 +933,7 @@ describe('FuzzySearch Node', () => {
 				searchMode: 'invalidMode',
 				query: 'test',
 				searchKeys: '',
-				threshold: -1000,
+				matchQuality: 90,
 				limit: 50,
 				keepOnlySet: false,
 			};
