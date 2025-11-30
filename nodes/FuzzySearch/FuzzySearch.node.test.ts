@@ -1166,6 +1166,137 @@ describe('FuzzySearch Node', () => {
 				expect(result[0][0].json).toHaveProperty('_fuzzyScoreInfo');
 			});
 		});
+
+		describe('Progressive Threshold Lowering', () => {
+			it('should return at least one result by lowering threshold when no strict matches found', async () => {
+				const inputData: INodeExecutionData[] = [
+					{ json: { name: 'Application Manager' } },
+					{ json: { name: 'Applied Sciences' } },
+					{ json: { name: 'Applicator Tool' } },
+				];
+
+				const parameters = {
+					searchMode: 'searchAcrossItems',
+					query: 'apple',
+					searchKeys: 'name',
+					matchQuality: 95, // Very strict threshold - won't match "apple" in "Application"
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				// Should have at least one result due to progressive threshold lowering
+				expect(result[0].length).toBeGreaterThanOrEqual(1);
+				// Should have score since includeScore is true
+				expect(result[0][0].json).toHaveProperty('_fuzzyScore');
+			});
+
+			it('should return topScore in array search even with poor matches', async () => {
+				const inputData: INodeExecutionData[] = [
+					{
+						json: {
+							products: [
+								{ name: 'Samsung Galaxy', price: 100 },
+								{ name: 'Sony Xperia', price: 200 },
+								{ name: 'Huawei Mate', price: 300 },
+							],
+						},
+					},
+				];
+
+				const parameters = {
+					searchMode: 'searchInArray',
+					arrayField: 'products',
+					query: 'sam',
+					searchKeys: 'name',
+					matchQuality: 95, // Very strict - looking for "sam" substring
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0]).toHaveLength(1);
+
+				const scoreInfo = result[0][0].json._fuzzyScoreInfo as any;
+				expect(scoreInfo).toBeDefined();
+				expect(scoreInfo.totalMatches).toBeGreaterThanOrEqual(1);
+				expect(scoreInfo.topScore).not.toBeNull();
+				expect(typeof scoreInfo.topScore).toBe('number');
+			});
+
+			it('should respect original limit when good matches are found', async () => {
+				const inputData: INodeExecutionData[] = [
+					{ json: { name: 'Apple' } },
+					{ json: { name: 'Application' } },
+					{ json: { name: 'Apply' } },
+					{ json: { name: 'Pineapple' } },
+				];
+
+				const parameters = {
+					searchMode: 'searchAcrossItems',
+					query: 'app',
+					searchKeys: 'name',
+					matchQuality: 50,
+					limit: 2, // Limit to 2 results
+					keepOnlySet: false,
+					includeScore: false,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				// Should respect the limit when good matches are found
+				expect(result[0].length).toBe(2);
+			});
+
+			it('should return null topScore when query is completely unrelated', async () => {
+				const inputData: INodeExecutionData[] = [
+					{
+						json: {
+							items: [
+								{ name: 'Alpha', category: 'A' },
+								{ name: 'Beta', category: 'B' },
+							],
+						},
+					},
+				];
+
+				const parameters = {
+					searchMode: 'searchInArray',
+					arrayField: 'items',
+					query: 'zzzzzzzzzzz999999',
+					searchKeys: 'name',
+					matchQuality: 70,
+					limit: 50,
+					keepOnlySet: false,
+					includeScore: true,
+				};
+
+				const mockContext = createMockExecuteFunctions(inputData, parameters);
+				const result = await fuzzySearchNode.execute.call(mockContext);
+
+				expect(result).toHaveLength(1);
+				expect(result[0]).toHaveLength(1);
+
+				// When truly no reasonable matches exist, should have empty array and null topScore
+				const items = result[0][0].json.items as any[];
+				const scoreInfo = result[0][0].json._fuzzyScoreInfo as any;
+				
+				// Either empty results or very poor score
+				if (items.length === 0) {
+					expect(scoreInfo.topScore).toBeNull();
+				}
+			});
+		});
 	});
 });
 

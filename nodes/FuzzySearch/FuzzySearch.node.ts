@@ -181,35 +181,48 @@ export class FuzzySearch implements INodeType {
 						});
 					}
 
-					// Perform fuzzy search
-					const results = fuzzysort.go(query, searchTargets, {
-						key: 'searchableText',
-						threshold,
-						limit: limit > 0 ? limit : undefined,
-					});
+				// Perform fuzzy search with progressive threshold lowering
+				let results = fuzzysort.go(query, searchTargets, {
+					key: 'searchableText',
+					threshold,
+					limit: limit > 0 ? limit : undefined,
+				});
 
-				// Build return data from results
-				for (const result of results) {
-					const originalItem = result.obj.item;
-					let newItemJson: IDataObject = {};
-
-					if (!keepOnlySet) {
-						newItemJson = deepCopy(originalItem.json);
+				// If no results and we have search targets, progressively lower threshold to get at least one result
+				if (results.length === 0 && searchTargets.length > 0) {
+					const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
+					for (const fallbackThreshold of thresholds) {
+						results = fuzzysort.go(query, searchTargets, {
+							key: 'searchableText',
+							threshold: fallbackThreshold,
+							limit: 1, // Just get the top match
+						});
+						if (results.length > 0) break;
 					}
-
-					// Add match score if requested
-					if (includeScore) {
-						newItemJson._fuzzyScore = result.score;
-					}
-
-					returnData.push({
-						json: newItemJson,
-						binary: originalItem.binary,
-						pairedItem: {
-							item: result.obj.index,
-						},
-					});
 				}
+
+			// Build return data from results
+			for (const result of results) {
+				const originalItem = result.obj.item;
+				let newItemJson: IDataObject = {};
+
+				if (!keepOnlySet) {
+					newItemJson = deepCopy(originalItem.json);
+				}
+
+				// Add match score if requested
+				if (includeScore) {
+					newItemJson._fuzzyScore = result.score;
+				}
+
+				returnData.push({
+					json: newItemJson,
+					binary: originalItem.binary,
+					pairedItem: {
+						item: result.obj.index,
+					},
+				});
+			}
 
 					// Since we processed all items, break out of the main loop
 					break;
@@ -260,12 +273,25 @@ export class FuzzySearch implements INodeType {
 					});
 				}
 
-				// Perform fuzzy search
-				const results = fuzzysort.go(query, searchTargets, {
+				// Perform fuzzy search with progressive threshold lowering
+				let results = fuzzysort.go(query, searchTargets, {
 					key: 'searchableText',
 					threshold,
 					limit: limit > 0 ? limit : undefined,
 				});
+
+				// If no results and we have search targets, progressively lower threshold to get at least one result
+				if (results.length === 0 && searchTargets.length > 0) {
+					const thresholds = [threshold * 0.8, threshold * 0.6, threshold * 0.4, threshold * 0.2, -1000];
+					for (const fallbackThreshold of thresholds) {
+						results = fuzzysort.go(query, searchTargets, {
+							key: 'searchableText',
+							threshold: fallbackThreshold,
+							limit: 1, // Just get the top match
+						});
+						if (results.length > 0) break;
+					}
+				}
 
 				// Build filtered array
 				const filteredArray = results.map((result) => {
