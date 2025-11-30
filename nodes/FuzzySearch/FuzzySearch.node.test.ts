@@ -1,0 +1,716 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { FuzzySearch } from './FuzzySearch.node';
+import type { IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
+
+// Mock helper to create IExecuteFunctions
+function createMockExecuteFunctions(
+	inputData: INodeExecutionData[],
+	parameters: Record<string, any>,
+): IExecuteFunctions {
+	return {
+		getInputData: () => inputData,
+		getNodeParameter: (parameterName: string, itemIndex: number, fallbackValue?: any) => {
+			const value = parameters[parameterName];
+			return value !== undefined ? value : fallbackValue;
+		},
+		getNode: () => ({
+			name: 'FuzzySearch',
+			typeVersion: 1,
+			type: 'n8n-nodes-base.fuzzySearch',
+			position: [0, 0],
+			parameters: {},
+		}),
+		prepareOutputData: (data: INodeExecutionData[]) => [data],
+		helpers: {} as any,
+		continueOnFail: () => false,
+		evaluateExpression: vi.fn(),
+		executeWorkflow: vi.fn(),
+		getContext: vi.fn(),
+		getCredentials: vi.fn(),
+		getExecuteData: vi.fn(),
+		getExecuteFunctions: vi.fn(),
+		getExecutePollFunctions: vi.fn(),
+		getExecuteSingleFunctions: vi.fn(),
+		getExecuteTriggerFunctions: vi.fn(),
+		getExecuteWebhookFunctions: vi.fn(),
+		getInputConnectionData: vi.fn(),
+		getMode: vi.fn(),
+		getNodeOutputs: vi.fn(),
+		getParentCallbackManager: vi.fn(),
+		getRestApiUrl: vi.fn(),
+		getTimezone: vi.fn(),
+		getWebhookDescription: vi.fn(),
+		getWebhookName: vi.fn(),
+		getWorkflow: vi.fn(),
+		getWorkflowDataProxy: vi.fn(),
+		getWorkflowStaticData: vi.fn(),
+		logNodeOutput: vi.fn(),
+		sendMessageToUI: vi.fn(),
+		getExecutionId: vi.fn(),
+		startJob: vi.fn(),
+		getInputSourceData: vi.fn(),
+	} as unknown as IExecuteFunctions;
+}
+
+describe('FuzzySearch Node', () => {
+	let fuzzySearchNode: FuzzySearch;
+
+	beforeEach(() => {
+		fuzzySearchNode = new FuzzySearch();
+	});
+
+	describe('Node Description', () => {
+		it('should have correct node metadata', () => {
+			expect(fuzzySearchNode.description.displayName).toBe('FuzzySearch v1.0');
+			expect(fuzzySearchNode.description.name).toBe('fuzzySearch');
+			expect(fuzzySearchNode.description.version).toBe(1);
+		});
+
+		it('should have two search modes', () => {
+			const searchModeProperty = fuzzySearchNode.description.properties.find(
+				(p) => p.name === 'searchMode',
+			);
+			expect(searchModeProperty).toBeDefined();
+			expect(searchModeProperty?.type).toBe('options');
+			if (searchModeProperty?.type === 'options') {
+				expect(searchModeProperty.options).toHaveLength(2);
+			}
+		});
+	});
+
+	describe('Search Across Items Mode', () => {
+		it('should find exact matches', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'John Doe', email: 'john@example.com' } },
+				{ json: { name: 'Jane Smith', email: 'jane@example.com' } },
+				{ json: { name: 'Bob Johnson', email: 'bob@example.com' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'John',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(2); // John Doe and Bob Johnson
+			expect(result[0][0].json.name).toContain('John');
+		});
+
+		it('should respect threshold parameter', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'JavaScript' } },
+				{ json: { name: 'Python' } },
+				{ json: { name: 'Java' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'JavaScript',
+				searchKeys: '',
+				threshold: -100, // Strict threshold
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0].length).toBeLessThanOrEqual(2); // Should only get close matches
+		});
+
+		it('should respect limit parameter', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'Test 1' } },
+				{ json: { name: 'Test 2' } },
+				{ json: { name: 'Test 3' } },
+				{ json: { name: 'Test 4' } },
+				{ json: { name: 'Test 5' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 2,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0].length).toBeLessThanOrEqual(2);
+		});
+
+		it('should search specific keys when provided', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'Apple', category: 'Fruit', price: 1.5 } },
+				{ json: { name: 'Banana', category: 'Fruit', price: 0.5 } },
+				{ json: { name: 'Carrot', category: 'Vegetable', price: 0.8 } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Fruit',
+				searchKeys: 'category',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(2); // Apple and Banana
+			expect(result[0][0].json.category).toBe('Fruit');
+			expect(result[0][1].json.category).toBe('Fruit');
+		});
+
+		it('should search multiple keys when provided', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'John', role: 'Developer', email: 'john@dev.com' } },
+				{ json: { name: 'Jane', role: 'Designer', email: 'jane@design.com' } },
+				{ json: { name: 'Bob', role: 'Developer', email: 'bob@dev.com' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Developer',
+				searchKeys: 'name\nrole',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(2); // John and Bob
+		});
+
+		it('should handle nested keys with dot notation', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { user: { name: 'Alice', email: 'alice@example.com' } } },
+				{ json: { user: { name: 'Bob', email: 'bob@example.com' } } },
+				{ json: { user: { name: 'Charlie', email: 'charlie@example.com' } } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Alice',
+				searchKeys: 'user.name',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(1);
+			const user = result[0][0].json.user as any;
+			expect(user.name).toBe('Alice');
+		});
+
+		it('should respect keepOnlySet parameter', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'Test', extra: 'data', more: 'info' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: true,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(1);
+			expect(result[0][0].json).toEqual({});
+		});
+
+		it('should preserve binary data', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: { name: 'Test' },
+					binary: { file: { data: 'base64data', mimeType: 'text/plain' } },
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0][0].binary).toBeDefined();
+			expect(result[0][0].binary?.file).toBeDefined();
+		});
+
+		it('should handle fuzzy matching', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { text: 'JavaScript is great' } },
+				{ json: { text: 'Java is also good' } },
+				{ json: { text: 'Python is amazing' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Javasript', // Intentional typo
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0].length).toBeGreaterThan(0); // Should find JavaScript despite typo
+		});
+	});
+
+	describe('Search In Array Mode', () => {
+		it('should search within an array field', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						items: [
+							{ name: 'Apple', price: 1.5 },
+							{ name: 'Banana', price: 0.5 },
+							{ name: 'Cherry', price: 2.0 },
+						],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'items',
+				query: 'Apple',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(1);
+			const items = result[0][0].json.items as any[];
+			expect(items).toHaveLength(1);
+			expect(items[0].name).toBe('Apple');
+		});
+
+		it('should search array with specific keys', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						products: [
+							{ name: 'Laptop', category: 'Electronics', price: 999 },
+							{ name: 'Mouse', category: 'Electronics', price: 25 },
+							{ name: 'Desk', category: 'Furniture', price: 299 },
+						],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'products',
+				query: 'Electronics',
+				searchKeys: 'category',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0][0].json.products).toHaveLength(2); // Laptop and Mouse
+		});
+
+		it('should handle nested array fields with dot notation', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						data: {
+							users: [
+								{ name: 'Alice', role: 'Admin' },
+								{ name: 'Bob', role: 'User' },
+								{ name: 'Charlie', role: 'Admin' },
+							],
+						},
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'data.users',
+				query: 'Admin',
+				searchKeys: 'role',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			const data = result[0][0].json.data as any;
+			expect(data.users).toHaveLength(2); // Alice and Charlie
+		});
+
+		it('should handle array of strings', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						tags: ['javascript', 'typescript', 'python', 'java', 'rust'],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'tags',
+				query: 'script',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			const tags = result[0][0].json.tags as string[];
+			expect(tags.length).toBeGreaterThanOrEqual(1);
+			expect(tags).toContain('javascript');
+			expect(tags).toContain('typescript');
+		});
+
+		it('should throw error if array field does not exist', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						notAnArray: 'some value',
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'missingField',
+				query: 'test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+
+			await expect(fuzzySearchNode.execute.call(mockContext)).rejects.toThrow(
+				'is not an array or does not exist',
+			);
+		});
+
+		it('should throw error if field is not an array', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						notAnArray: 'string value',
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'notAnArray',
+				query: 'test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+
+			await expect(fuzzySearchNode.execute.call(mockContext)).rejects.toThrow(
+				'is not an array or does not exist',
+			);
+		});
+
+		it('should respect limit in array search', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						items: [
+							{ name: 'Test 1' },
+							{ name: 'Test 2' },
+							{ name: 'Test 3' },
+							{ name: 'Test 4' },
+							{ name: 'Test 5' },
+						],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'items',
+				query: 'Test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 2,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			const items = result[0][0].json.items as any[];
+			expect(items.length).toBeLessThanOrEqual(2);
+		});
+
+		it('should preserve other fields when keepOnlySet is false', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						otherField: 'should be preserved',
+						items: [{ name: 'Test 1' }, { name: 'Test 2' }],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'items',
+				query: 'Test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0][0].json.otherField).toBe('should be preserved');
+		});
+
+		it('should only keep filtered array when keepOnlySet is true', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						otherField: 'should be removed',
+						items: [{ name: 'Test 1' }, { name: 'Test 2' }],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'items',
+				query: 'Test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: true,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0][0].json.otherField).toBeUndefined();
+			expect(result[0][0].json.items).toBeDefined();
+		});
+	});
+
+	describe('Edge Cases', () => {
+		it('should handle empty input', async () => {
+			const inputData: INodeExecutionData[] = [];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(0);
+		});
+
+		it('should handle empty query', async () => {
+			const inputData: INodeExecutionData[] = [{ json: { name: 'Test' } }];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: '',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+		});
+
+		it('should handle empty array', async () => {
+			const inputData: INodeExecutionData[] = [
+				{
+					json: {
+						items: [],
+					},
+				},
+			];
+
+			const parameters = {
+				searchMode: 'searchInArray',
+				arrayField: 'items',
+				query: 'test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0][0].json.items).toHaveLength(0);
+		});
+
+		it('should handle null values in search keys', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'Test', description: null } },
+				{ json: { name: 'Another', description: 'Valid' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Valid',
+				searchKeys: 'description',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(1);
+			expect(result[0][0].json.name).toBe('Another');
+		});
+
+		it('should handle undefined values in search keys', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { name: 'Test' } },
+				{ json: { name: 'Another', description: 'Valid' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: 'Valid',
+				searchKeys: 'description',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(1);
+			expect(result[0][0].json.name).toBe('Another');
+		});
+
+		it('should handle numeric values in objects', async () => {
+			const inputData: INodeExecutionData[] = [
+				{ json: { id: 12345, name: 'Product' } },
+				{ json: { id: 67890, name: 'Service' } },
+			];
+
+			const parameters = {
+				searchMode: 'searchAcrossItems',
+				query: '12345',
+				searchKeys: 'id',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+			const result = await fuzzySearchNode.execute.call(mockContext);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toHaveLength(1);
+			expect(result[0][0].json.id).toBe(12345);
+		});
+
+		it('should throw error for invalid search mode', async () => {
+			const inputData: INodeExecutionData[] = [{ json: { name: 'Test' } }];
+
+			const parameters = {
+				searchMode: 'invalidMode',
+				query: 'test',
+				searchKeys: '',
+				threshold: -1000,
+				limit: 50,
+				keepOnlySet: false,
+			};
+
+			const mockContext = createMockExecuteFunctions(inputData, parameters);
+
+			await expect(fuzzySearchNode.execute.call(mockContext)).rejects.toThrow();
+		});
+	});
+});
+

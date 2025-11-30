@@ -1,0 +1,280 @@
+import * as fuzzysort from 'fuzzysort';
+import { get, set } from 'lodash';
+import { deepCopy, IExecuteFunctions, NodeConnectionType } from 'n8n-workflow';
+import {
+	IDataObject,
+	INodeExecutionData,
+	INodeType,
+	INodeTypeDescription,
+	NodeOperationError,
+} from 'n8n-workflow';
+
+/** A node which allows you to perform fuzzy search on data. */
+export class FuzzySearch implements INodeType {
+	description: INodeTypeDescription = {
+		displayName: 'FuzzySearch v1.0',
+		name: 'fuzzySearch',
+		icon: 'file:FuzzySearch.svg',
+		group: ['transform'],
+		version: 1,
+		description: 'Perform fuzzy search on strings or objects',
+		defaults: {
+			name: 'FuzzySearch',
+		},
+		inputs: [NodeConnectionType.Main],
+		outputs: [NodeConnectionType.Main],
+		properties: [
+			{
+				displayName: 'Search Mode',
+				name: 'searchMode',
+				type: 'options',
+				options: [
+					{
+						name: 'Search Across Items',
+						value: 'searchAcrossItems',
+						description: 'Search across all incoming items',
+					},
+					{
+						name: 'Search in Array Field',
+						value: 'searchInArray',
+						description: 'Search within an array field from incoming JSON',
+					},
+				],
+				default: 'searchAcrossItems',
+				description: 'How to handle input data for searching',
+			},
+			{
+				displayName: 'Query',
+				name: 'query',
+				type: 'string',
+				default: '',
+				required: true,
+				description: 'The search query text',
+				placeholder: 'Search term...',
+			},
+			{
+				displayName: 'Array Field',
+				name: 'arrayField',
+				type: 'string',
+				displayOptions: {
+					show: {
+						searchMode: ['searchInArray'],
+					},
+				},
+				default: '',
+				required: true,
+				description: 'JSON path to the array field to search in (e.g., "items" or "data.products")',
+				placeholder: 'items',
+			},
+			{
+				displayName: 'Search Keys',
+				name: 'searchKeys',
+				type: 'string',
+				typeOptions: {
+					rows: 4,
+				},
+				default: '',
+				description: 'Field names to search in, one per line. Leave empty to search entire string/object. Supports dot notation (e.g., "name", "user.email").',
+				placeholder: 'name\ndescription\nuser.email',
+			},
+			{
+				displayName: 'Threshold',
+				name: 'threshold',
+				type: 'number',
+				typeOptions: {
+					minValue: -10000,
+					maxValue: 0,
+					numberPrecision: 0,
+				},
+				default: -1000,
+				description: 'Minimum score to include in results. Lower (more negative) = more lenient. Default is -1000. Perfect match = 0.',
+			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				typeOptions: {
+					minValue: 1,
+				},
+				default: 50,
+				description: 'Max number of results to return',
+			},
+			{
+				displayName: 'Keep Only Set',
+				name: 'keepOnlySet',
+				type: 'boolean',
+				default: false,
+				description: 'Whether only the values set on this node should be kept and all others removed',
+			},
+		],
+	};
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		const items = this.getInputData();
+		const returnData: INodeExecutionData[] = [];
+
+		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+			const searchMode = this.getNodeParameter('searchMode', itemIndex) as string;
+			const query = this.getNodeParameter('query', itemIndex) as string;
+			const searchKeysRaw = this.getNodeParameter('searchKeys', itemIndex, '') as string;
+			const threshold = this.getNodeParameter('threshold', itemIndex) as number;
+			const limit = this.getNodeParameter('limit', itemIndex) as number;
+			const keepOnlySet = this.getNodeParameter('keepOnlySet', itemIndex) as boolean;
+
+			const searchKeys = searchKeysRaw
+				.split('\n')
+				.map((key) => key.trim())
+				.filter((key) => key.length > 0);
+
+			const item = items[itemIndex];
+
+			if (searchMode === 'searchAcrossItems') {
+				// In this mode, we search across all items
+				// We'll process all items at once when itemIndex === 0
+				if (itemIndex === 0) {
+					const searchTargets: Array<{
+						item: INodeExecutionData;
+						index: number;
+						searchableText: string;
+					}> = [];
+
+					// Prepare all items for searching
+					for (let i = 0; i < items.length; i++) {
+						const currentItem = items[i];
+						let searchableText = '';
+
+						if (searchKeys.length === 0) {
+							// Search entire JSON as string
+							searchableText = JSON.stringify(currentItem.json);
+						} else {
+							// Search specific keys
+							const textParts: string[] = [];
+							for (const key of searchKeys) {
+								const value = get(currentItem.json, key);
+								if (value !== undefined && value !== null) {
+									textParts.push(typeof value === 'string' ? value : JSON.stringify(value));
+								}
+							}
+							searchableText = textParts.join(' ');
+						}
+
+						searchTargets.push({
+							item: currentItem,
+							index: i,
+							searchableText,
+						});
+					}
+
+					// Perform fuzzy search
+					const results = fuzzysort.go(query, searchTargets, {
+						key: 'searchableText',
+						threshold,
+						limit: limit > 0 ? limit : undefined,
+					});
+
+					// Build return data from results
+					for (const result of results) {
+						const originalItem = result.obj.item;
+						let newItemJson: IDataObject = {};
+
+						if (!keepOnlySet) {
+							newItemJson = deepCopy(originalItem.json);
+						}
+
+						returnData.push({
+							json: newItemJson,
+							binary: originalItem.binary,
+							pairedItem: {
+								item: result.obj.index,
+							},
+						});
+					}
+
+					// Since we processed all items, break out of the main loop
+					break;
+				}
+			} else if (searchMode === 'searchInArray') {
+				// Search within an array field
+				const arrayField = this.getNodeParameter('arrayField', itemIndex) as string;
+				const arrayData = get(item.json, arrayField);
+
+				if (!Array.isArray(arrayData)) {
+					throw new NodeOperationError(
+						this.getNode(),
+						`The field "${arrayField}" is not an array or does not exist`,
+						{ itemIndex },
+					);
+				}
+
+				const searchTargets: Array<{
+					element: any;
+					index: number;
+					searchableText: string;
+				}> = [];
+
+				// Prepare array elements for searching
+				for (let i = 0; i < arrayData.length; i++) {
+					const element = arrayData[i];
+					let searchableText = '';
+
+					if (typeof element === 'string') {
+						searchableText = element;
+					} else if (searchKeys.length === 0) {
+						searchableText = JSON.stringify(element);
+					} else {
+						const textParts: string[] = [];
+						for (const key of searchKeys) {
+							const value = get(element, key);
+							if (value !== undefined && value !== null) {
+								textParts.push(typeof value === 'string' ? value : JSON.stringify(value));
+							}
+						}
+						searchableText = textParts.join(' ');
+					}
+
+					searchTargets.push({
+						element,
+						index: i,
+						searchableText,
+					});
+				}
+
+				// Perform fuzzy search
+				const results = fuzzysort.go(query, searchTargets, {
+					key: 'searchableText',
+					threshold,
+					limit: limit > 0 ? limit : undefined,
+				});
+
+				// Build filtered array
+				const filteredArray = results.map((result) => result.obj.element);
+
+				// Create new item with filtered array
+				let newItemJson: IDataObject = {};
+
+				if (!keepOnlySet) {
+					newItemJson = deepCopy(item.json);
+				}
+
+				set(newItemJson, arrayField, filteredArray);
+
+				returnData.push({
+					json: newItemJson,
+					binary: item.binary,
+					pairedItem: {
+						item: itemIndex,
+					},
+				});
+			} else {
+				throw new NodeOperationError(
+					this.getNode(),
+					'searchAcrossItems or searchInArray are valid options',
+					{ itemIndex },
+				);
+			}
+		}
+
+		return this.prepareOutputData(returnData);
+	}
+}
+
